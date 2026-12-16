@@ -20,28 +20,27 @@ for (const [name, count, minutes] of sessions) {
   const timestamp = new Date(time).toISOString();
   const rows = [{type: 'session', version: 3, id, timestamp, cwd: process.cwd()}];
 
+  const append = entry => {
+    const index = rows.length;
+
+    rows.push({
+      id: String(index),
+      parentId: index === 1 ? null : String(index - 1),
+      timestamp,
+      ...entry
+    });
+  };
+
   for (let i = 1; i <= count; i++) {
     const message =
       i % 2
         ? {role: 'user', content: name}
         : {role: 'assistant', content: [{type: 'text', text: 'Done.'}], stopReason: 'stop'};
 
-    rows.push({
-      type: 'message',
-      id: String(i),
-      parentId: i === 1 ? null : String(i - 1),
-      timestamp,
-      message: {...message, timestamp: time}
-    });
+    append({type: 'message', message: {...message, timestamp: time}});
   }
 
-  rows.push({
-    type: 'session_info',
-    id: String(count + 1),
-    parentId: String(count),
-    timestamp,
-    name
-  });
+  append({type: 'session_info', name});
 
   await writeFile(
     path.join(process.argv[2], `${id}.jsonl`),

@@ -42,10 +42,7 @@ const textOf = (content: string | readonly {type: string; text?: string}[]): str
 const excerpt = (text: string): string =>
   text.length <= 1000 ? text : `${text.slice(0, 498)} […] ${text.slice(-497)}`;
 
-const conversation = (
-  branch: SessionEntry[],
-  beforeResume?: Set<string>,
-): {exchanges: string[]; pending: boolean} => {
+const conversation = (branch: SessionEntry[], beforeResume?: Set<string>): string[] => {
   const exchanges: string[] = [];
   let user: string | undefined;
 
@@ -73,7 +70,7 @@ const conversation = (
     user = undefined;
   }
 
-  return {exchanges, pending: user !== undefined};
+  return user === undefined ? exchanges : [];
 };
 
 const hasManualName = (manager: Manager): boolean => {
@@ -216,9 +213,9 @@ export default function sessionName(pi: ExtensionAPI): void {
       return;
     }
 
-    const {exchanges, pending} = conversation(ctx.sessionManager.getBranch(), beforeResume);
+    const exchanges = conversation(ctx.sessionManager.getBranch(), beforeResume);
 
-    if (pending || exchanges.length === 0) {
+    if (exchanges.length === 0) {
       return;
     }
 
