@@ -11,7 +11,7 @@
 
 [Pi](https://pi.dev) automatically names saved sessions in your language so you can find them again in `/resume`.
 
-![Pi’s session picker showing nine sessions named after their tasks](./screenshot.png)
+![Pi’s session picker showing nine sessions named after their tasks](./screenshot.svg)
 
 ## Install
 
