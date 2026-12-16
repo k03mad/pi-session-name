@@ -5,6 +5,7 @@
   │ <strong><code>name</code></strong> · <a href="https://github.com/k03mad/pi-session-temp">temp</a>
   │ <a href="https://github.com/k03mad/pi-openai-fast">fast</a>
   │ <a href="https://github.com/k03mad/pi-config-backup">backup</a>
+  │ <a href="https://github.com/k03mad/pi-prompt-code-audit">audit</a>
 </p>
 
 # Pi Session Name
