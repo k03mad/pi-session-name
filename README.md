@@ -4,6 +4,7 @@
   │ <a href="https://github.com/k03mad/pi-ui-bell">bell</a> · <a href="https://github.com/k03mad/pi-ui-edit">edit</a> · <a href="https://github.com/k03mad/pi-ui-timer">timer</a>
   │ <strong><code>name</code></strong> · <a href="https://github.com/k03mad/pi-session-temp">temp</a>
   │ <a href="https://github.com/k03mad/pi-openai-fast">fast</a>
+  │ <a href="https://github.com/k03mad/pi-config-backup">backup</a>
 </p>
 
 # Pi Session Name
