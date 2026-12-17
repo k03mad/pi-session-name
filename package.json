@@ -1,6 +1,6 @@
 {
   "name": "@k03mad/pi-session-name",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Automatically name Pi sessions and update their titles as the conversation evolves",
   "keywords": [
     "pi-extension",
