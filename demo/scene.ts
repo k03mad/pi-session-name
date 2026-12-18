@@ -12,8 +12,7 @@ const setup = async ({agent, cwd}: {agent: string; cwd: string}): Promise<string
 
 export default [
   {
-    cols: 97,
-    rows: 21,
+    rows: 23,
     marker: 'Document the local development setup',
     skipExtension: true,
     hideFooter: true,
