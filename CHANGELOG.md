@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.8]
+
+### Changed
+
+- Simplified the README explanation of title updates and reduced the screenshot size.
+
 ## [0.1.7]
 
 ### Changed

@@ -20,7 +20,7 @@ pi install npm:@k03mad/pi-session-name
 ## Features
 
 - Pi sets a title in the background after two exchanges, or after the first reply if it took at least a minute.
-- After five exchanges, Pi reviews the title and keeps it unless the main task has changed or become more specific. After `/resume`, it reviews the title after five new exchanges.
+- Pi may update the title if the main task changes or becomes more specific.
 - Set your own title with `/name <title>` to stop automatic naming for that session.
 
 Naming makes additional requests to the current model. Each request includes excerpts of user messages and assistant replies, not tool output or thinking blocks. Token usage is recorded in the session.
