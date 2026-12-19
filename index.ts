@@ -21,10 +21,7 @@ interface State {
 }
 
 const stateOf = (entry?: SessionEntry): State | undefined => {
-  if (
-    entry?.type === 'custom' &&
-    (entry.customType === STATE || entry.customType === 'session-auto-name')
-  ) {
+  if (entry?.type === 'custom' && entry.customType === STATE) {
     return entry.data as State;
   }
 
@@ -182,10 +179,9 @@ export default function sessionName(pi: ExtensionAPI): void {
       }
 
       const name = textOf(response.content)
-        .replaceAll(/[\p{Cc}\p{Cf}]/gu, ' ')
+        .replaceAll(/[\p{Cc}\p{Cf}\s]+/gu, ' ')
         .trim()
         .replaceAll(/^["'`«“]+|["'`»”]+$/gu, '')
-        .replaceAll(/\s+/gu, ' ')
         .trim();
 
       if (name && name !== 'KEEP' && name !== currentName && name.length <= 100) {

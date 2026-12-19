@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.6]
+
+### Changed
+
+- Simplified whitespace cleanup in generated names. The extension no longer reads legacy `session-auto-name` entries.
+
 ## [0.1.5]
 
 ### Changed
