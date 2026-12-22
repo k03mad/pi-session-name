@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.9]
+
+### Fixed
+
+- Unnamed sessions now count earlier exchanges toward their first automatic title after `/resume`.
+
 ## [0.1.8]
 
 ### Changed

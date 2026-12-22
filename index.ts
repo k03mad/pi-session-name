@@ -109,6 +109,11 @@ export default function sessionName(pi: ExtensionAPI): void {
       return;
     }
 
+    if (event.reason === 'resume' && !pi.getSessionName()) {
+      stage = undefined;
+      return;
+    }
+
     const entries = manager.getEntries();
 
     if (event.reason === 'resume') {
