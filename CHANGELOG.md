@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.10]
+
+### Fixed
+
+- The session now records usage reported for canceled naming requests without applying their outdated titles.
+
 ## [0.1.9]
 
 ### Fixed

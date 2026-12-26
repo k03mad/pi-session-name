@@ -8,7 +8,13 @@ import rename from '../app/index.ts';
 
 const setup = (
   t: TestContext,
-  stream = t.mock.fn<() => unknown>(),
+  stream = t.mock.fn<
+    (
+      _model: unknown,
+      context: {messages: {content: {text: string}[]}[]},
+      options: {signal: AbortSignal},
+    ) => unknown
+  >(),
   usage = t.mock.fn(),
   notify = t.mock.fn(),
 ): {
@@ -92,15 +98,15 @@ const tokens: Parameters<ExtensionAPI['appendUsage']>[0]['usage'] = {
   cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0},
 };
 
-const response = (text: string, stopReason = 'stop'): object => ({
-  result: () => ({
-    content: [{type: 'text', text}],
-    provider: 'test',
-    model: 'title',
-    usage: tokens,
-    stopReason,
-  }),
+const result = (text: string, stopReason = 'stop', usage = tokens): object => ({
+  content: [{type: 'text', text}],
+  provider: 'test',
+  model: 'title',
+  usage,
+  stopReason,
 });
+
+const response = (text: string): object => ({result: () => result(text)});
 
 test('names after two exchanges, normalizes titles and reviews once after five', async t => {
   const {emit, exchange, stream, state, usage, notify} = setup(t);
@@ -163,11 +169,135 @@ test('resume and reload review only new exchanges and never overwrite manual nam
   assert.equal(stream.mock.callCount(), 1);
 });
 
+test('a manual name before review survives both live updates and reloads', async t => {
+  for (const event of ['session_info_changed', start]) {
+    const {emit, entries, exchange, state, stream} = setup(t);
+    emit(start);
+    stream.mock.mockImplementationOnce(() => response('Early'));
+    exchange('one');
+    exchange('two');
+    emit(settled);
+    await setImmediate();
+    assert.equal(state.name, 'Early');
+    state.name = 'Manual';
+    entries.push({type: 'session_info', name: state.name, parentId: String(entries.length - 1)});
+    emit(event, event === start ? {reason: 'reload'} : {});
+    stream.mock.mockImplementation(() => response('Updated'));
+
+    for (const question of ['three', 'four', 'five']) {
+      exchange(question);
+      emit(settled);
+    }
+
+    await setImmediate();
+    assert.equal(stream.mock.callCount(), 1);
+    assert.equal(state.name, 'Manual');
+  }
+});
+
+test('sends only user messages and final visible answers to the naming model', async t => {
+  const {emit, entries, exchange, stream} = setup(t);
+  emit(start);
+
+  entries.push(
+    {type: 'message', message: {role: 'user', content: 'first question'}},
+    {
+      type: 'message',
+      message: {
+        role: 'assistant',
+        stopReason: 'toolUse',
+        content: [
+          {type: 'text', text: 'intermediate'},
+          {type: 'toolCall', id: 'tool', name: 'read', arguments: {path: 'internal-path'}},
+        ],
+      },
+    },
+    {
+      type: 'message',
+      message: {
+        role: 'toolResult',
+        toolCallId: 'tool',
+        toolName: 'read',
+        content: [{type: 'text', text: 'private output'}],
+      },
+    },
+    {
+      type: 'message',
+      message: {
+        role: 'assistant',
+        stopReason: 'stop',
+        content: [
+          {type: 'thinking', thinking: 'hidden reasoning'},
+          {type: 'text', text: 'first answer'},
+        ],
+      },
+    },
+  );
+
+  exchange('second question', 'second answer');
+  stream.mock.mockImplementation(() => response('Title'));
+  emit(settled);
+  await setImmediate();
+  const context = stream.mock.calls[0]?.arguments[1];
+  const prompt = context?.messages[0]?.content[0]?.text;
+  assert.ok(prompt);
+  assert.match(prompt, /first question.*first answer.*second question.*second answer/su);
+
+  assert.doesNotMatch(
+    JSON.stringify(context),
+    /intermediate|internal-path|private output|hidden reasoning/u,
+  );
+});
+
+test('review cancels the early title but accounts for both requests in the same session', async t => {
+  const {emit, exchange, state, stream, usage, notify} = setup(t);
+  const early = Promise.withResolvers<object>();
+  const review = Promise.withResolvers<object>();
+  stream.mock.mockImplementationOnce(() => ({result: (): Promise<object> => early.promise}));
+  stream.mock.mockImplementationOnce(() => ({result: (): Promise<object> => review.promise}), 1);
+  emit(start);
+  exchange('one');
+  exchange('two');
+  emit(settled);
+  const signal = stream.mock.calls[0]?.arguments[2].signal;
+  assert.equal(signal?.aborted, false);
+
+  for (const question of ['three', 'four', 'five']) {
+    exchange(question);
+    emit(settled);
+  }
+
+  assert.equal(stream.mock.callCount(), 2);
+  assert.ok(signal.aborted);
+  early.resolve(result('Early'));
+  await setImmediate();
+  assert.equal(state.name, undefined);
+  assert.equal(notify.mock.callCount(), 0);
+  assert.equal(usage.mock.callCount(), 1);
+  assert.deepEqual(usage.mock.calls[0]?.arguments[0].usage, tokens);
+
+  const reviewed = {...tokens, input: 20, totalTokens: 22};
+  review.resolve(result('Updated', 'stop', reviewed));
+
+  await setImmediate();
+  assert.equal(state.name, 'Updated');
+  assert.equal(notify.mock.callCount(), 1);
+  assert.equal(usage.mock.callCount(), 2);
+  assert.deepEqual(usage.mock.calls[1]?.arguments[0].usage, reviewed);
+});
+
 test('long first turns qualify but cancellation, a different session and concurrent renaming discard late replies', async t => {
   t.mock.timers.enable({apis: ['Date'], now: 1});
 
-  for (const reason of ['session_shutdown', 'session_tree', 'switch', 'manual', 'error']) {
-    const {emit, exchange, stream, state} = setup(t);
+  for (const reason of [
+    'session_shutdown',
+    'session_tree',
+    'switch',
+    'manual',
+    'error',
+    'aborted',
+  ]) {
+    const {emit, exchange, stream, state, usage} = setup(t);
     const pending = Promise.withResolvers<object>();
     stream.mock.mockImplementation(() => ({result: (): Promise<object> => pending.promise}));
     emit(start, {reason: 'resume'});
@@ -182,13 +312,16 @@ test('long first turns qualify but cancellation, a different session and concurr
       state.id = 'b';
     } else if (reason === 'manual') {
       state.name = 'Manual';
-    } else if (reason !== 'error') {
+    } else if (reason.startsWith('session_')) {
       emit(reason);
     }
 
-    pending.resolve({content: 'Late', stopReason: reason === 'error' ? 'error' : 'stop'});
+    const empty = {...tokens, input: 0, output: 0, totalTokens: 0};
+    const stop = reason === 'error' || reason === 'aborted' ? reason : 'stop';
+    pending.resolve(result('Late', stop, reason === 'error' ? empty : tokens));
     await setImmediate();
     assert.notEqual(state.name, 'Late');
+    assert.equal(usage.mock.callCount(), reason === 'switch' || reason === 'error' ? 0 : 1, reason);
   }
 });
 
@@ -226,7 +359,7 @@ test('does not request titles for incomplete, aborted, ephemeral or model-less s
 
 test('ignores empty, identical and oversized responses and survives provider failures', async t => {
   for (const title of ['', 'Existing', 'x'.repeat(101), null]) {
-    const {emit, stream, state, exchange} = setup(t);
+    const {emit, stream, state, exchange, entries, notify} = setup(t);
 
     if (title === 'Existing') {
       state.name = title;
@@ -248,6 +381,19 @@ test('ignores empty, identical and oversized responses and survives provider fai
 
     emit(settled);
     await setImmediate();
+    assert.equal(stream.mock.callCount(), 1);
     assert.equal(state.name, title === 'Existing' ? title : undefined);
+    assert.equal(notify.mock.callCount(), 0);
+    assert.ok(!entries.some(entry => 'type' in entry && entry.type === 'session_info'));
+
+    assert.ok(
+      !entries.some(
+        entry =>
+          'data' in entry &&
+          entry.data &&
+          typeof entry.data === 'object' &&
+          'autoName' in entry.data,
+      ),
+    );
   }
 });

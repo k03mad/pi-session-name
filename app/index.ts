@@ -169,14 +169,17 @@ export default function sessionName(pi: ExtensionAPI): void {
         )
         .result();
 
-      if (signal.aborted || ctx.sessionManager.getSessionId() !== sessionId) {
+      if (ctx.sessionManager.getSessionId() !== sessionId) {
         return;
       }
 
       const {provider, model, usage} = response;
-      pi.appendUsage({kind: STATE, provider, model, usage});
 
-      if (response.stopReason !== 'stop' || pi.getSessionName() !== currentName) {
+      if (usage.totalTokens > 0 || usage.cost.total > 0) {
+        pi.appendUsage({kind: STATE, provider, model, usage});
+      }
+
+      if (signal.aborted || response.stopReason !== 'stop' || pi.getSessionName() !== currentName) {
         return;
       }
 
