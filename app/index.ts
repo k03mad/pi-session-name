@@ -148,13 +148,10 @@ export default function sessionName(pi: ExtensionAPI): void {
 
   const generate = async (
     ctx: ExtensionContext,
+    selectedModel: NonNullable<ExtensionContext['model']>,
     text: string,
     currentName?: string,
   ): Promise<void> => {
-    if (!ctx.model) {
-      return;
-    }
-
     const controller = new AbortController();
     request = controller;
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]);
@@ -163,7 +160,7 @@ export default function sessionName(pi: ExtensionAPI): void {
     try {
       const response = await ctx.modelRegistry
         .streamSimple(
-          ctx.model,
+          selectedModel,
           {
             systemPrompt: currentName ? REVIEW_PROMPT : SYSTEM_PROMPT,
             messages: [{role: 'user', content: [{type: 'text', text}], timestamp: Date.now()}],
@@ -210,7 +207,13 @@ export default function sessionName(pi: ExtensionAPI): void {
     const elapsed = startedAt === undefined ? 0 : Date.now() - startedAt;
     startedAt = undefined;
 
-    if (event.aborted || stage === 'done' || !ctx.model) {
+    if (event.aborted || stage === 'done') {
+      return;
+    }
+
+    const {model} = ctx;
+
+    if (!model) {
       return;
     }
 
@@ -227,10 +230,10 @@ export default function sessionName(pi: ExtensionAPI): void {
       beforeResume = undefined;
       cancel();
       const prefix = name ? `Current title: ${name}\n\n` : '';
-      generate(ctx, prefix + exchanges.slice(-REVIEW_AFTER).join('\n\n'), name);
+      generate(ctx, model, prefix + exchanges.slice(-REVIEW_AFTER).join('\n\n'), name);
     } else if (!stage && !name && (exchanges.length >= 2 || elapsed >= 60_000)) {
       setStage('early');
-      generate(ctx, exchanges.slice(0, 2).join('\n\n'), name);
+      generate(ctx, model, exchanges.slice(0, 2).join('\n\n'), name);
     }
   });
 }
