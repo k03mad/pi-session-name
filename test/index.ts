@@ -83,8 +83,23 @@ const setup = (
 const settled = 'agent_settled';
 const start = 'session_start';
 
-const response = (content: string, stopReason = 'stop'): object => ({
-  result: () => ({content, stopReason}),
+const tokens: Parameters<ExtensionAPI['appendUsage']>[0]['usage'] = {
+  input: 10,
+  output: 2,
+  cacheRead: 0,
+  cacheWrite: 0,
+  totalTokens: 12,
+  cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0},
+};
+
+const response = (text: string, stopReason = 'stop'): object => ({
+  result: () => ({
+    content: [{type: 'text', text}],
+    provider: 'test',
+    model: 'title',
+    usage: tokens,
+    stopReason,
+  }),
 });
 
 test('names after two exchanges, normalizes titles and reviews once after five', async t => {
@@ -112,6 +127,14 @@ test('names after two exchanges, normalizes titles and reviews once after five',
 
   assert.equal(state.name, 'Fix parser');
   assert.equal(usage.mock.callCount(), 2);
+
+  assert.deepEqual(usage.mock.calls[0]?.arguments[0], {
+    kind: 'session-name',
+    provider: 'test',
+    model: 'title',
+    usage: tokens,
+  });
+
   assert.match(JSON.stringify(stream.mock.calls[1]?.arguments), /Current title: Fix parser/u);
 });
 

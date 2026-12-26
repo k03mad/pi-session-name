@@ -174,7 +174,7 @@ export default function sessionName(pi: ExtensionAPI): void {
       }
 
       const {provider, model, usage} = response;
-      pi.appendUsage?.({kind: STATE, provider, model, usage});
+      pi.appendUsage({kind: STATE, provider, model, usage});
 
       if (response.stopReason !== 'stop' || pi.getSessionName() !== currentName) {
         return;
