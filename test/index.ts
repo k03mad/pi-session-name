@@ -108,19 +108,42 @@ const result = (text: string, stopReason = 'stop', usage = tokens): object => ({
 
 const response = (text: string): object => ({result: () => result(text)});
 
-test('names after two exchanges, normalizes titles and reviews once after five', async t => {
-  const {emit, exchange, stream, state, usage, notify} = setup(t);
+test('waits for a second short exchange', t => {
+  const {emit, exchange, stream} = setup(t);
+  emit(start);
+  stream.mock.mockImplementation(() => response(' «Fix\nparser» '));
+  exchange('a'.repeat(1100));
+
+  emit(settled);
+
+  assert.equal(stream.mock.callCount(), 0);
+});
+
+test('normalizes the title after two exchanges', async t => {
+  const {emit, exchange, stream, state, notify} = setup(t);
   emit(start);
   stream.mock.mockImplementation(() => response(' «Fix\nparser» '));
   exchange('a'.repeat(1100));
   emit(settled);
-  assert.equal(stream.mock.callCount(), 0);
   exchange('two');
   emit(settled);
+
   await setImmediate();
+
   assert.equal(state.name, 'Fix parser');
   assert.match(JSON.stringify(stream.mock.calls[0]?.arguments), /\[…\]/u);
   assert.equal(notify.mock.callCount(), 1);
+});
+
+test('reviews an automatic title exactly once after reload', async t => {
+  const {emit, exchange, stream, state, usage} = setup(t);
+  emit(start);
+  stream.mock.mockImplementation(() => response(' «Fix\nparser» '));
+  exchange('a'.repeat(1100));
+  emit(settled);
+  exchange('two');
+  emit(settled);
+  await setImmediate();
   emit('session_info_changed');
   emit(start, {reason: 'reload'});
   stream.mock.mockImplementation(() => response('KEEP'));
@@ -144,7 +167,27 @@ test('names after two exchanges, normalizes titles and reviews once after five',
   assert.match(JSON.stringify(stream.mock.calls[1]?.arguments), /Current title: Fix parser/u);
 });
 
-test('resume and reload review only new exchanges and never overwrite manual names', async t => {
+test('reviews only exchanges since resume', async t => {
+  const {emit, exchange, stream, state} = setup(t);
+  state.name = 'Old';
+  state.hasUI = false;
+  exchange('previous');
+  emit(start, {reason: 'resume'});
+  emit(start, {reason: 'reload'});
+  stream.mock.mockImplementation(() => response('Updated'));
+
+  for (let i = 0; i < 5; i++) {
+    exchange(`new${i}`);
+    emit(settled);
+  }
+
+  await setImmediate();
+
+  assert.equal(state.name, 'Updated');
+  assert.doesNotMatch(JSON.stringify(stream.mock.calls[0]?.arguments), /previous/u);
+});
+
+test('does not replace a manual title after restart', async t => {
   const {emit, exchange, stream, state, entries} = setup(t);
   state.name = 'Old';
   state.hasUI = false;
@@ -159,18 +202,18 @@ test('resume and reload review only new exchanges and never overwrite manual nam
   }
 
   await setImmediate();
-  assert.equal(state.name, 'Updated');
-  assert.doesNotMatch(JSON.stringify(stream.mock.calls[0]?.arguments), /previous/u);
   entries.push({type: 'session_info', name: 'Manual'});
   emit('session_info_changed');
   emit(start);
   exchange('six');
+
   emit(settled);
+
   assert.equal(stream.mock.callCount(), 1);
 });
 
-test('a manual name before review survives both live updates and reloads', async t => {
-  for (const event of ['session_info_changed', start]) {
+for (const event of ['session_info_changed', start]) {
+  test(`preserves a manual title across ${event}`, async t => {
     const {emit, entries, exchange, state, stream} = setup(t);
     emit(start);
     stream.mock.mockImplementationOnce(() => response('Early'));
@@ -192,8 +235,8 @@ test('a manual name before review survives both live updates and reloads', async
     await setImmediate();
     assert.equal(stream.mock.callCount(), 1);
     assert.equal(state.name, 'Manual');
-  }
-});
+  });
+}
 
 test('sends only user messages and final visible answers to the naming model', async t => {
   const {emit, entries, exchange, stream} = setup(t);
@@ -239,7 +282,9 @@ test('sends only user messages and final visible answers to the naming model', a
   emit(settled);
   await setImmediate();
   const context = stream.mock.calls[0]?.arguments[1];
+
   const prompt = context?.messages[0]?.content[0]?.text;
+
   assert.ok(prompt);
   assert.match(prompt, /first question.*first answer.*second question.*second answer/su);
 
@@ -260,6 +305,7 @@ test('review cancels the early title but accounts for both requests in the same 
   exchange('two');
   emit(settled);
   const signal = stream.mock.calls[0]?.arguments[2].signal;
+
   assert.equal(signal?.aborted, false);
 
   for (const question of ['three', 'four', 'five']) {
@@ -269,8 +315,11 @@ test('review cancels the early title but accounts for both requests in the same 
 
   assert.equal(stream.mock.callCount(), 2);
   assert.ok(signal.aborted);
+
   early.resolve(result('Early'));
+
   await setImmediate();
+
   assert.equal(state.name, undefined);
   assert.equal(notify.mock.callCount(), 0);
   assert.equal(usage.mock.callCount(), 1);
@@ -280,23 +329,17 @@ test('review cancels the early title but accounts for both requests in the same 
   review.resolve(result('Updated', 'stop', reviewed));
 
   await setImmediate();
+
   assert.equal(state.name, 'Updated');
   assert.equal(notify.mock.callCount(), 1);
   assert.equal(usage.mock.callCount(), 2);
   assert.deepEqual(usage.mock.calls[1]?.arguments[0].usage, reviewed);
 });
 
-test('long first turns qualify but cancellation, a different session and concurrent renaming discard late replies', async t => {
-  t.mock.timers.enable({apis: ['Date'], now: 1});
+for (const reason of ['session_shutdown', 'session_tree', 'switch', 'manual', 'error', 'aborted']) {
+  test(`discards a late title after ${reason}`, async t => {
+    t.mock.timers.enable({apis: ['Date'], now: 1});
 
-  for (const reason of [
-    'session_shutdown',
-    'session_tree',
-    'switch',
-    'manual',
-    'error',
-    'aborted',
-  ]) {
     const {emit, exchange, stream, state, usage} = setup(t);
     const pending = Promise.withResolvers<object>();
     stream.mock.mockImplementation(() => ({result: (): Promise<object> => pending.promise}));
@@ -322,43 +365,96 @@ test('long first turns qualify but cancellation, a different session and concurr
     await setImmediate();
     assert.notEqual(state.name, 'Late');
     assert.equal(usage.mock.callCount(), reason === 'switch' || reason === 'error' ? 0 : 1, reason);
-  }
-});
+  });
+}
 
-test('does not access the model after cancellation or when naming is disabled', t => {
+test('does not read the model after cancellation', t => {
   const {emit, state} = setup(t);
   const read = t.mock.fn();
   Object.defineProperty(state, 'model', {get: read});
   emit(start);
+
   emit(settled, {aborted: true});
-  state.file = false;
-  emit(start);
-  emit(settled);
+
   assert.equal(read.mock.callCount(), 0);
 });
 
-test('does not request titles for incomplete, aborted, ephemeral or model-less sessions', t => {
-  const {emit, exchange, state, stream, entries} = setup(t);
-  emit(start);
-  exchange('empty', '');
-  emit(settled);
-  exchange('1');
-  exchange('2');
-  emit(settled, {aborted: true});
-  state.model = null;
-  emit(settled);
-  state.model = {};
-  entries.push({type: 'message', message: {role: 'user', content: 'pending'}});
-  emit(settled);
-  entries.pop();
+test('does not read the model when naming is disabled', t => {
+  const {emit, state} = setup(t);
+  const read = t.mock.fn();
+  Object.defineProperty(state, 'model', {get: read});
   state.file = false;
   emit(start);
+
   emit(settled);
+
+  assert.equal(read.mock.callCount(), 0);
+});
+
+test('ignores an empty answer', t => {
+  const {emit, exchange, stream} = setup(t);
+  emit(start);
+  exchange('empty', '');
+
+  emit(settled);
+
   assert.equal(stream.mock.callCount(), 0);
 });
 
-test('ignores empty, identical and oversized responses and survives provider failures', async t => {
-  for (const title of ['', 'Existing', 'x'.repeat(101), null]) {
+test('skips an aborted turn', t => {
+  const {emit, exchange, stream} = setup(t);
+  emit(start);
+  exchange('1');
+  exchange('2');
+
+  emit(settled, {aborted: true});
+
+  assert.equal(stream.mock.callCount(), 0);
+});
+
+test('skips naming without a model', t => {
+  const {emit, exchange, state, stream} = setup(t);
+  emit(start);
+  exchange('1');
+  exchange('2');
+  state.model = null;
+
+  emit(settled);
+
+  assert.equal(stream.mock.callCount(), 0);
+});
+
+test('waits for an answer to the pending prompt', t => {
+  const {emit, exchange, stream, entries} = setup(t);
+  emit(start);
+  exchange('1');
+  exchange('2');
+  entries.push({type: 'message', message: {role: 'user', content: 'pending'}});
+
+  emit(settled);
+
+  assert.equal(stream.mock.callCount(), 0);
+});
+
+test('skips ephemeral sessions', t => {
+  const {emit, exchange, state, stream} = setup(t);
+  state.file = false;
+  emit(start);
+  exchange('1');
+  exchange('2');
+
+  emit(settled);
+
+  assert.equal(stream.mock.callCount(), 0);
+});
+
+for (const [label, title] of [
+  ['an empty title', ''],
+  ['the existing title', 'Existing'],
+  ['an oversized title', 'x'.repeat(101)],
+  ['a failed request', null],
+] as const) {
+  test(`does not save ${label}`, async t => {
     const {emit, stream, state, exchange, entries, notify} = setup(t);
 
     if (title === 'Existing') {
@@ -395,5 +491,5 @@ test('ignores empty, identical and oversized responses and survives provider fai
           'autoName' in entry.data,
       ),
     );
-  }
-});
+  });
+}
