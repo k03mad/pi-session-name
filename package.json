@@ -17,7 +17,7 @@
     "url": "git+https://github.com/k03mad/pi-session-name.git"
   },
   "files": [
-    "index.ts",
+    "app",
     "CHANGELOG.md"
   ],
   "type": "module",
@@ -46,7 +46,7 @@
   },
   "pi": {
     "extensions": [
-      "./index.ts"
+      "./app/index.ts"
     ],
     "image": "https://raw.githubusercontent.com/k03mad/pi-session-name/master/screenshot.svg"
   }
